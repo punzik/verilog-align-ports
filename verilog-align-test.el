@@ -1,17 +1,17 @@
-;;; verilog-align-ports-test.el --- Tests for verilog-align-ports -*- lexical-binding: t; -*-
+;;; verilog-align-test.el --- Tests for verilog-align -*- lexical-binding: t; -*-
 
 ;;; Commentary:
-;; ERT tests for verilog-align-ports.
+;; ERT tests for verilog-align.
 
 ;;; Code:
 
 (require 'ert)
 
-(defconst verilog-align-ports-test--dir
+(defconst verilog-align-test--dir
   (file-name-directory (or load-file-name buffer-file-name)))
 
-(load-file (expand-file-name "verilog-align-ports.el"
-                             verilog-align-ports-test--dir))
+(load-file (expand-file-name "verilog-align.el"
+                             verilog-align-test--dir))
 
 (ert-deftest verilog-align-ports-aligns-block ()
   (let* ((input (concat
@@ -66,7 +66,7 @@
       (verilog-align-ports)
       (should (string= (buffer-string) expected)))))
 
-(ert-deftest verilog-align-ports-instantiation-aligns-block ()
+(ert-deftest verilog-align-instantiation-aligns-block ()
   (let* ((input (concat
                  (mapconcat
                   #'identity
@@ -121,10 +121,10 @@
       (goto-char (point-min))
       (search-forward ".clk_i")
       (beginning-of-line)
-      (should (verilog-align-ports-instantiation))
+      (should (verilog-align-instantiation))
       (should (string= (buffer-string) expected)))))
 
-(ert-deftest verilog-align-ports-instantiation-returns-nil-outside ()
+(ert-deftest verilog-align-instantiation-returns-nil-outside ()
   (with-temp-buffer
     (insert (concat
              (mapconcat
@@ -138,9 +138,9 @@
     (goto-char (point-min))
     (search-forward "dut (")
     (beginning-of-line)
-    (should (not (verilog-align-ports-instantiation)))))
+    (should (not (verilog-align-instantiation)))))
 
-(ert-deftest verilog-align-ports-declarations-aligns-block ()
+(ert-deftest verilog-align-declarations-aligns-block ()
   (let* ((input (concat
                  (mapconcat
                   #'identity
@@ -184,10 +184,10 @@
       (goto-char (point-min))
       (search-forward "logic full_o")
       (beginning-of-line)
-      (should (verilog-align-ports-declarations))
+      (should (verilog-align-declarations))
       (should (string= (buffer-string) expected)))))
 
-(ert-deftest verilog-align-ports-declarations-returns-nil-outside ()
+(ert-deftest verilog-align-declarations-returns-nil-outside ()
   (with-temp-buffer
     (insert (concat
              (mapconcat
@@ -200,8 +200,8 @@
     (goto-char (point-min))
     (search-forward "module foo")
     (beginning-of-line)
-    (should (not (verilog-align-ports-declarations)))))
+    (should (not (verilog-align-declarations)))))
 
-(provide 'verilog-align-ports-test)
+(provide 'verilog-align-test)
 
-;;; verilog-align-ports-test.el ends here
+;;; verilog-align-test.el ends here
