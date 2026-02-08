@@ -26,6 +26,17 @@
        "^\\s-*\\.\\(\\\\[^[:space:]]+\\|[A-Za-z_][A-Za-z0-9_$]*\\)\\b"
        line))))
 
+(defun verilog-align-ports--line-decl-p (pos)
+  (save-excursion
+    (goto-char pos)
+    (let ((line (buffer-substring-no-properties
+                 (line-beginning-position)
+                 (line-end-position))))
+      (and (string-match-p
+            "^\\s-*\\(logic\\|wire\\|reg\\)\\b"
+            line)
+           (verilog-align-ports--parse-decl-line line)))))
+
 (defun verilog-align-ports--split-comment (line)
   (let ((pos (string-match "//" line)))
     (if pos
@@ -112,6 +123,26 @@
                        (verilog-align-ports--line-inst-port-p
                         (line-beginning-position)))
              (forward-line 1))
+            (setq end (line-beginning-position))
+            (cons start end)))))
+
+(defun verilog-align-ports--decl-bounds ()
+  (save-excursion
+    (and (verilog-align-ports--line-decl-p (line-beginning-position))
+         (let ((start (line-beginning-position))
+               (end nil))
+           (while (and (not (bobp))
+                       (save-excursion
+                         (forward-line -1)
+                         (verilog-align-ports--line-decl-p
+                          (line-beginning-position))))
+             (forward-line -1)
+             (setq start (line-beginning-position)))
+           (goto-char start)
+           (while (and (not (eobp))
+                       (verilog-align-ports--line-decl-p
+                        (line-beginning-position)))
+             (forward-line 1))
            (setq end (line-beginning-position))
            (cons start end)))))
 
@@ -185,6 +216,50 @@
               :comma comma
               :comment comment)))))
 
+(defun verilog-align-ports--parse-decl-line (line)
+  (let* ((split (verilog-align-ports--split-comment line))
+         (code (string-trim-right (car split)))
+         (comment (cdr split)))
+    (when (string-match
+           "^\\(\\s-*\\)\\(logic\\|wire\\|reg\\)\\b\\s-*\\(.*\\)$"
+           code)
+      (let* ((indent (match-string 1 code))
+             (kind (match-string 2 code))
+             (rest (string-trim (match-string 3 code)))
+             (name nil)
+             (tail nil)
+             (type-rest "")
+             (range "")
+             (before ""))
+        (when (string-match
+               "\\(\\\\[^[:space:]]+\\|[A-Za-z_][A-Za-z0-9_$]*\\)\\s-*\\(?:\\(=[^;]*\\)\\)?;\\s-*$"
+               rest)
+          (setq name (match-string 1 rest))
+          (setq tail (when (match-string 2 rest)
+                       (string-trim (match-string 2 rest))))
+          (setq before
+                (string-trim-right (substring rest 0 (match-beginning 1))))
+          (setq before (string-trim before))
+          (unless (string-match-p "," before)
+            (if (and (not (string-empty-p before))
+                     (string-match "\\(\\[[^][]+\\]\\)\\s-*$" before))
+                (progn
+                  (setq range (match-string 1 before))
+                  (setq type-rest
+                        (string-trim-right
+                         (substring before 0 (match-beginning 1)))))
+              (setq type-rest before)
+              (setq range ""))
+            (let ((type (if (string-empty-p type-rest)
+                            kind
+                          (concat kind " " type-rest))))
+              (list :indent indent
+                    :type type
+                    :range range
+                    :name name
+                    :tail tail
+                    :comment comment))))))))
+
 (defun verilog-align-ports--inst-collect (start end)
   (let (entries)
     (save-excursion
@@ -194,6 +269,20 @@
                       (line-beginning-position)
                       (line-end-position)))
                (entry (verilog-align-ports--parse-inst-line line)))
+          (when entry
+            (push entry entries)))
+        (forward-line 1)))
+    (nreverse entries)))
+
+(defun verilog-align-ports--decl-collect (start end)
+  (let (entries)
+    (save-excursion
+      (goto-char start)
+      (while (< (point) end)
+        (let* ((line (buffer-substring-no-properties
+                      (line-beginning-position)
+                      (line-end-position)))
+               (entry (verilog-align-ports--parse-decl-line line)))
           (when entry
             (push entry entries)))
         (forward-line 1)))
@@ -295,6 +384,48 @@
            left)))
      entries left-parts)))
 
+(defun verilog-align-ports--decl-format-lines (entries)
+  (let* ((base-indent (plist-get (car entries) :indent))
+         (max-type 0)
+         (max-range 0)
+         (has-comment nil)
+         left-parts
+         (max-left 0))
+    (dolist (entry entries)
+      (setq max-type (max max-type (length (plist-get entry :type))))
+      (setq max-range (max max-range (length (plist-get entry :range))))
+      (when (plist-get entry :comment)
+        (setq has-comment t)))
+    (let ((has-range (> max-range 0)))
+      (dolist (entry entries)
+        (let* ((type (plist-get entry :type))
+               (range (plist-get entry :range))
+               (name (plist-get entry :name))
+               (tail (plist-get entry :tail))
+               (type-pad (verilog-align-ports--pad max-type (length type)))
+               (range-pad (when has-range
+                            (verilog-align-ports--pad max-range (length range))))
+               (left (concat base-indent
+                             type
+                             type-pad
+                             (when has-range range)
+                             (when has-range range-pad)
+                             name
+                             (when tail (concat " " tail))
+                             ";")))
+          (push left left-parts)
+          (setq max-left (max max-left (length left)))))
+      (setq left-parts (nreverse left-parts))
+      (cl-mapcar
+       (lambda (entry left)
+         (let ((comment (plist-get entry :comment)))
+           (if (and has-comment comment)
+               (concat left
+                       (verilog-align-ports--pad max-left (length left))
+                       comment)
+             left)))
+       entries left-parts))))
+
 (defun verilog-align-ports--apply (start lines)
   (save-excursion
     (goto-char start)
@@ -328,6 +459,20 @@
                 (entries (verilog-align-ports--inst-collect start end)))
            (and entries
                 (let ((lines (verilog-align-ports--inst-format-lines entries)))
+                  (verilog-align-ports--apply start lines)
+                  t))))))
+
+;;;###autoload
+(defun verilog-align-ports-declarations ()
+  "Align SystemVerilog signal declarations around point."
+  (interactive)
+  (let ((bounds (verilog-align-ports--decl-bounds)))
+    (and bounds
+         (let* ((start (car bounds))
+                (end (cdr bounds))
+                (entries (verilog-align-ports--decl-collect start end)))
+           (and entries
+                (let ((lines (verilog-align-ports--decl-format-lines entries)))
                   (verilog-align-ports--apply start lines)
                   t))))))
 
